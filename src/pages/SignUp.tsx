@@ -1,20 +1,23 @@
+
 import React, { useState } from "react";
 import {
     View,
     Text,
-    Image,
-    TextInput,
     Pressable,
-    StatusBar,
     ScrollView,
     StyleSheet,
-    AlertButton,
-    KeyboardTypeOptions,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+
+import {
+    createUserWithEmailAndPassword,
+    updateProfile,
+} from "firebase/auth";
+
+import { auth } from "../../firebaseconfig";
 
 import AppNavbar from "../components/AppNavbar";
 import AppButton from "../components/AppButton";
@@ -42,7 +45,7 @@ export default function SignUp() {
     const [password, setPassword] = useState("");
     const [confirmPassword, setConfirmPassword] = useState("");
 
-    const handleSignUp = () => {
+    const handleSignUp = async () => {
         if (
             !name.trim() ||
             !email.trim() ||
@@ -101,12 +104,70 @@ export default function SignUp() {
             return;
         }
 
-        showAlert(
-            "Registration Successful",
-            "Akun berhasil dibuat. Silakan login."
-        );
+        try {
+            const userCredential = await createUserWithEmailAndPassword(
+                auth,
+                email.trim().toLowerCase(),
+                password
+            );
 
-        navigation.replace("Login");
+            await updateProfile(userCredential.user, {
+                displayName: name.trim(),
+            });
+
+            showAlert(
+                "Registration Successful",
+                "Your account has been created successfully. Please sign in."
+            );
+
+            navigation.replace("Login");
+
+        } catch (error: any) {
+            console.error(
+                "Firebase Sign Up Error:",
+                error.code
+            );
+
+            let message =
+                "Terjadi kesalahan. Silakan coba lagi.";
+
+            switch (error.code) {
+                case "auth/email-already-in-use":
+                    message =
+                        "Email sudah terdaftar. Silakan gunakan email lain.";
+                    break;
+
+                case "auth/invalid-email":
+                    message = "Format email tidak valid.";
+                    break;
+
+                case "auth/weak-password":
+                    message =
+                        "Password terlalu lemah. Gunakan password yang lebih kuat.";
+                    break;
+
+                case "auth/network-request-failed":
+                    message =
+                        "Periksa koneksi internet kamu.";
+                    break;
+
+                case "auth/operation-not-allowed":
+                    message =
+                        "Email/Password belum diaktifkan di Firebase.";
+                    break;
+
+                case "auth/too-many-requests":
+                    message =
+                        "Terlalu banyak percobaan. Coba lagi nanti.";
+                    break;
+
+                default:
+                    message = error.message || message;
+                    break;
+            }
+
+            showAlert("Registration Failed", message);
+        }
     };
 
     return (

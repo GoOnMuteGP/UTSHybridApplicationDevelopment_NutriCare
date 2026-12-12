@@ -9,6 +9,10 @@
       "supportsTablet": true
     },
     "android": {
-    }
+      "package": "com.watwrleaf.NutriCare"
+    },
+    "plugins": [
+      "@react-native-google-signin/google-signin"
+    ]
   }
 }

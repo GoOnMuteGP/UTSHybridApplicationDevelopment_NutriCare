@@ -1,21 +1,30 @@
-import React, { useMemo, useState } from "react";
+
+import React, { useState } from "react";
 import {
     View,
     Text,
-    Image,
-    type ImageSourcePropType,
-    TextInput,
     Pressable,
-    StatusBar,
     ScrollView,
     StyleSheet,
-    AlertButton,
-    KeyboardTypeOptions,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+
+import {
+    signInWithEmailAndPassword,
+    sendPasswordResetEmail,
+    GoogleAuthProvider,
+    signInWithCredential,
+} from "firebase/auth";
+
+import {
+    GoogleSignin,
+    isSuccessResponse,
+} from "@react-native-google-signin/google-signin";
+
+import { auth } from "../../firebaseconfig";
 
 import AppNavbar from "../components/AppNavbar";
 import AppButton from "../components/AppButton";
@@ -34,6 +43,10 @@ type NavigationProp = NativeStackNavigationProp<
     "Login"
 >;
 
+GoogleSignin.configure({
+    webClientId: "419386633036-c9t76ljfvm392bqmn8kqi0nfofuf49lh.apps.googleusercontent.com",
+});
+
 export default function Login() {
     const navigation = useNavigation<NavigationProp>();
     const { showAlert } = useCustomAlert();
@@ -41,8 +54,10 @@ export default function Login() {
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
 
-    const handleLogin = () => {
-        if (!email.trim() || !password) {
+    const handleLogin = async () => {
+        const userEmail = email.trim().toLowerCase();
+
+        if (!userEmail || !password) {
             showAlert(
                 "Login Failed",
                 "Email dan password wajib diisi."
@@ -52,7 +67,7 @@ export default function Login() {
 
         const validEmail =
             /^[^\s@]+@(gmail\.com|binus\.ac\.id|yahoo\.com)$/i.test(
-                email.trim()
+                userEmail
             );
 
         if (!validEmail) {
@@ -87,17 +102,208 @@ export default function Login() {
             return;
         }
 
-        showAlert(
-            "Login Successful",
-            "Selamat datang di NutriCare!"
-        );
+        try {
+            const userCredential = await signInWithEmailAndPassword(
+                auth,
+                userEmail,
+                password
+            );
 
-        navigation.replace("Home");
+            const user = userCredential.user;
+
+            showAlert(
+                "Login Successful",
+                `Selamat datang di NutriCare, ${user.displayName || user.email}!`
+            );
+
+            navigation.replace("Home");
+
+        } catch (error: unknown) {
+            const errorCode = (error as { code?: string }).code;
+            const errorMessage = (error as { message?: string }).message;
+
+            console.error("Firebase Login Error:", errorCode);
+
+            let message = "Terjadi kesalahan. Silakan coba lagi.";
+
+            switch (errorCode) {
+                case "auth/invalid-email":
+                    message = "Format email tidak valid.";
+                    break;
+
+                case "auth/invalid-credential":
+                case "auth/user-not-found":
+                case "auth/wrong-password":
+                    message = "Email atau password salah.";
+                    break;
+
+                case "auth/user-disabled":
+                    message = "Akun ini telah dinonaktifkan.";
+                    break;
+
+                case "auth/too-many-requests":
+                    message = "Terlalu banyak percobaan. Coba lagi nanti.";
+                    break;
+
+                case "auth/network-request-failed":
+                    message = "Periksa koneksi internet kamu.";
+                    break;
+
+                case "auth/operation-not-allowed":
+                    message = "Email/Password belum diaktifkan di Firebase.";
+                    break;
+
+                default:
+                    message = errorMessage || message;
+                    break;
+            }
+
+            showAlert("Login Failed", message);
+        }
+    };
+
+    const handleGoogleLogin = async () => {
+        try {
+            await GoogleSignin.hasPlayServices({
+                showPlayServicesUpdateDialog: true,
+            });
+
+            const response = await GoogleSignin.signIn();
+
+            if (!isSuccessResponse(response)) {
+                return;
+            }
+
+            const idToken = response.data.idToken;
+
+            if (!idToken) {
+                showAlert(
+                    "Google Login Failed",
+                    "Google ID Token tidak berhasil diperoleh."
+                );
+                return;
+            }
+
+            const googleCredential = GoogleAuthProvider.credential(
+                idToken
+            );
+
+            const userCredential = await signInWithCredential(
+                auth,
+                googleCredential
+            );
+
+            const user = userCredential.user;
+
+            showAlert(
+                "Login Successful",
+                `Welcome to NutriCare, ${user.displayName || user.email}!`
+            );
+
+            navigation.replace("Home");
+
+        } catch (error: unknown) {
+            const errorCode = (error as { code?: string }).code;
+            const errorMessage = (error as { message?: string }).message;
+
+            console.error("Google Login Error:", errorCode, errorMessage);
+
+            let message = "Google authentication gagal.";
+
+            switch (errorCode) {
+                case "auth/account-exists-with-different-credential":
+                    message = "Email sudah terdaftar menggunakan metode login lain.";
+                    break;
+
+                case "auth/invalid-credential":
+                    message = "Google credential tidak valid.";
+                    break;
+
+                case "auth/network-request-failed":
+                    message = "Periksa koneksi internet kamu.";
+                    break;
+
+                case "auth/operation-not-allowed":
+                    message = "Google Sign-In belum diaktifkan di Firebase.";
+                    break;
+
+                default:
+                    message = errorMessage || message;
+                    break;
+            }
+
+            showAlert("Google Login Failed", message);
+        }
+    };
+
+    const handleForgotPassword = async () => {
+        const userEmail = email.trim().toLowerCase();
+
+        if (!userEmail) {
+            showAlert(
+                "Forgot Password",
+                "Please enter your registered email address first."
+            );
+            return;
+        }
+
+        const validEmail =
+            /^[^\s@]+@(gmail\.com|binus\.ac\.id|yahoo\.com)$/i.test(
+                userEmail
+            );
+
+        if (!validEmail) {
+            showAlert(
+                "Invalid Email",
+                "Please enter a valid Gmail, BINUS, or Yahoo email."
+            );
+            return;
+        }
+
+        try {
+            await sendPasswordResetEmail(auth, userEmail);
+
+            showAlert(
+                "Password Reset Email Sent",
+                "Please check your inbox for the password reset link."
+            );
+
+        } catch (error: unknown) {
+            const errorCode = (error as { code?: string }).code;
+            const errorMessage = (error as { message?: string }).message;
+
+            console.error("Password Reset Error:", errorCode);
+
+            let message = "Unable to send password reset email.";
+
+            switch (errorCode) {
+                case "auth/user-not-found":
+                    message = "No account found with this email.";
+                    break;
+
+                case "auth/invalid-email":
+                    message = "The email address is invalid.";
+                    break;
+
+                case "auth/network-request-failed":
+                    message = "Please check your internet connection.";
+                    break;
+
+                default:
+                    message = errorMessage || message;
+                    break;
+            }
+
+            showAlert("Forgot Password Failed", message);
+        }
     };
 
     return (
         <SafeAreaView style={styles.container}>
-            <AppNavbar title="NutriCare" subtitle="Welcome back" />
+            <AppNavbar
+                title="NutriCare"
+                subtitle="Welcome back"
+            />
 
             <ScrollView
                 contentContainerStyle={styles.content}
@@ -144,12 +350,7 @@ export default function Login() {
 
                     <Pressable
                         style={styles.forgotButton}
-                        onPress={() =>
-                            showAlert(
-                                "Forgot Password",
-                                "Fitur reset password belum tersedia."
-                            )
-                        }
+                        onPress={handleForgotPassword}
                     >
                         <Text style={styles.forgotText}>
                             Forgot Password?
@@ -163,19 +364,18 @@ export default function Login() {
 
                     <View style={styles.divider}>
                         <View style={styles.line} />
-                        <Text style={styles.orText}>OR</Text>
+
+                        <Text style={styles.orText}>
+                            OR
+                        </Text>
+
                         <View style={styles.line} />
                     </View>
 
                     <AppButton
                         title="Continue with Google"
                         variant="outline"
-                        onPress={() =>
-                            showAlert(
-                                "Google Login",
-                                "Google authentication belum tersedia."
-                            )
-                        }
+                        onPress={handleGoogleLogin}
                     />
 
                     <AppButton
